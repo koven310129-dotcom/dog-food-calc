@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🐕 鲜食采购计算器 (生重版)</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    /* 保持原有的清爽样式，只微调配色以示区别 */
+    :root {
+      --primary: #2E7D32; /* 换成绿色，代表“生鲜/天然” */
+      --secondary: #E8F5E9;
+      --text: #1B5E20;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #FAFAFA;
+      color: #333;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .card {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+      border: 1px solid #EEE;
+    }
+    h1 { text-align: center; color: var(--primary); margin-bottom: 5px; }
+    h2 { font-size: 1.2rem; margin-bottom: 15px; border-left: 5px solid var(--primary); padding-left: 10px; color: var(--primary); }
+    .subtitle { text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 30px; }
+    
+    .form-group { margin-bottom: 20px; }
+    label { display: block; font-weight: bold; margin-bottom: 8px; font-size: 0.95rem; }
+    .input-row { display: flex; gap: 15px; }
+    input[type="number"], select {
+      width: 100%; padding: 12px; border: 2px solid #EEE; border-radius: 8px; font-size: 1rem; transition: 0.3s;
+    }
+    input:focus { border-color: var(--primary); outline: none; }
+    
+    .radio-group { display: flex; gap: 10px; }
+    .radio-btn {
+      flex: 1; text-align: center; padding: 10px; background: #F5F5F5; border-radius: 8px; cursor: pointer; border: 2px solid transparent;
+    }
+    .radio-btn.active { background: var(--secondary); border-color: var(--primary); color: var(--primary); font-weight: bold; }
+
+    .ingredient-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(85px, 1fr)); gap: 10px; }
+    .ingredient-item {
+      display: flex; flex-direction: column; align-items: center; padding: 10px;
+      border: 2px solid #EEE; border-radius: 12px; cursor: pointer; transition: 0.2s;
+    }
+    .ingredient-item.selected { border-color: var(--primary); background-color: var(--secondary); }
+    .ing-icon { font-size: 2rem; margin-bottom: 5px; }
+    .ing-name { font-size: 0.85rem; text-align: center; }
+
+    .result-box { background: var(--primary); color: white; border-radius: 16px; padding: 20px; text-align: center; margin-bottom: 20px; }
+    .big-number { font-size: 2.5rem; font-weight: bold; }
+    .unit { font-size: 1rem; opacity: 0.9; }
+    
+    .recipe-list { list-style: none; padding: 0; }
+    .recipe-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px; border-bottom: 1px solid #EEE;
+    }
+    .recipe-weight { font-weight: bold; color: var(--primary); }
+    .tag-liver { background: #FFEBEE; color: #D32F2F; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; }
+
+    .warning-box { background: #FFF3E0; padding: 15px; border-radius: 8px; font-size: 0.9rem; color: #E65100; margin-top: 20px; }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <h1>🥩 鲜食采购计算器 (生重版)</h1>
+  <p class="subtitle">USDA生肉数据 | 方便采购备餐 | 绝育修正</p>
+
+  <div class="card">
+    <h2>1. 狗狗档案</h2>
+    <div class="input-row">
+      <div class="form-group" style="flex:1">
+        <label>体重 (kg)</label>
+        <input type="number" v-model.number="dog.weight" placeholder="例如 15">
+      </div>
+      <div class="form-group" style="flex:1">
+        <label>年龄 (岁)</label>
+        <input type="number" v-model.number="dog.age" placeholder="例如 3">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>是否绝育？</label>
+      <div class="radio-group">
+        <div class="radio-btn" :class="{active: !dog.isNeutered}" @click="dog.isNeutered = false">未绝育</div>
+        <div class="radio-btn" :class="{active: dog.isNeutered}" @click="dog.isNeutered = true">已绝育 (食量-10%)</div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>日常运动量</label>
+      <select v-model.number="dog.activity">
+        <option value="1.2">懒惰 (每天散步<30分钟)</option>
+        <option value="1.4">适中 (每天散步1小时)</option>
+        <option value="1.6">活跃 (每天跑动/工作犬)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. 选择要在菜场买的肉</h2>
+    <div class="ingredient-grid">
+      <div class="ingredient-item" v-for="meat in meats" :key="meat.id"
+           :class="{selected: selectedMeats.includes(meat.id)}"
+           @click="toggleSelection('meat', meat.id)">
+        <div class="ing-icon">{{ meat.icon }}</div>
+        <span class="ing-name">{{ meat.name }}</span>
+        <span v-if="meat.isOrgan" class="tag-liver">内脏</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. 选择搭配的蔬菜</h2>
+    <div class="ingredient-grid">
+      <div class="ingredient-item" v-for="veg in vegetables" :key="veg.id"
+           :class="{selected: selectedVegs.includes(veg.id)}"
+           @click="toggleSelection('veg', veg.id)">
+        <div class="ing-icon">{{ veg.icon }}</div>
+        <span class="ing-name">{{ veg.name }}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" v-if="canCalculate">
+    <h2>📊 每日采购/备餐重量</h2>
+    
+    <div class="result-box">
+      <div>每日生食总重量</div>
+      <div class="big-number">{{ totalFoodWeight }} <span class="unit">g</span></div>
+      <div style="font-size: 0.8rem; opacity: 0.8;">目标热量: {{ dailyCalories }} kcal</div>
+    </div>
+
+    <h3>🥩 采购肉类 (生重 {{ totalMeatWeight }}g)</h3>
+    <ul class="recipe-list">
+      <li class="recipe-item" v-for="item in meatRecipe" :key="item.name">
+        <span>{{ item.icon }} {{ item.name }}</span>
+        <span class="recipe-weight">{{ item.amount }}g</span>
+      </li>
+    </ul>
+
+    <h3>🥬 采购蔬菜 (生重 {{ totalVegWeight }}g)</h3>
+    <ul class="recipe-list">
+      <li class="recipe-item" v-for="item in vegRecipe" :key="item.name">
+        <span>{{ item.icon }} {{ item.name }}</span>
+        <span class="recipe-weight">{{ item.amount }}g</span>
+      </li>
+    </ul>
+
+    <div class="warning-box">
+      <strong>📝 使用说明：</strong><br>
+      1. 以上重量均为<b>生肉/生菜的重量</b>。<br>
+      2. 做法：按上述重量称好生肉和菜，煮熟/蒸熟后混合喂食。<br>
+      3. 煮熟后重量会变轻（缩水），这是正常的，<b>不要</b>在煮熟后再去补秤。<br>
+      4. 建议添加钙粉：约 {{ calciumNeeds }}g / 天。
+    </div>
+    <button class="btn" @click="copyToClipboard" style="margin-top: 15px; background: #FF9800;">
+  📋 一键复制采购单 (发微信)
+</button>
+  </div>
+</div>
+
+<script>
+const { createApp, watch } = Vue // 注意这里多了一个 watch
+
+  createApp({
+    data() {
+      return {
+        // 这里的初始值会被 mounted 里的读取覆盖
+        dog: { weight: null, age: null, isNeutered: true, activity: 1.4 },
+        meats: [
+          { id: 'chicken', name: '生鸡胸', icon: '🍗', kcal: 120, isOrgan: false },
+          { id: 'beef', name: '生瘦牛', icon: '🥩', kcal: 137, isOrgan: false },
+          { id: 'duck', name: '生鸭胸', icon: '🦆', kcal: 135, isOrgan: false },
+          { id: 'pork', name: '生瘦猪', icon: '🐷', kcal: 143, isOrgan: false },
+          { id: 'salmon', name: '生三文鱼', icon: '🐟', kcal: 208, isOrgan: false },
+          { id: 'liver', name: '生猪肝', icon: '🫀', kcal: 134, isOrgan: true },
+        ],
+        vegetables: [
+          { id: 'pumpkin', name: '生南瓜', icon: '🎃', kcal: 26 },
+          { id: 'carrot', name: '生胡萝卜', icon: '🥕', kcal: 41 },
+          { id: 'broccoli', name: '生西兰花', icon: '🥦', kcal: 34 },
+          { id: 'cabbage', name: '生卷心菜', icon: '🥬', kcal: 25 },
+          { id: 'sweetpotato', name: '生红薯', icon: '🍠', kcal: 86 },
+        ],
+        selectedMeats: [],
+        selectedVegs: []
+      }
+    },
+    // ★★★ 新增：生命周期钩子，程序一启动就运行 ★★★
+    mounted() {
+      // 尝试从浏览器“硬盘”里读取上次存的数据
+      const savedDog = localStorage.getItem('dogProfile');
+      const savedMeats = localStorage.getItem('selectedMeats');
+      const savedVegs = localStorage.getItem('selectedVegs');
+
+      if (savedDog) this.dog = JSON.parse(savedDog);
+      if (savedMeats) this.selectedMeats = JSON.parse(savedMeats);
+      if (savedVegs) this.selectedVegs = JSON.parse(savedVegs);
+    },
+    // ★★★ 新增：监听器，数据一变就自动保存 ★★★
+    watch: {
+      dog: {
+        handler(newVal) { localStorage.setItem('dogProfile', JSON.stringify(newVal)); },
+        deep: true
+      },
+      selectedMeats: {
+        handler(newVal) { localStorage.setItem('selectedMeats', JSON.stringify(newVal)); },
+        deep: true
+      },
+      selectedVegs: {
+        handler(newVal) { localStorage.setItem('selectedVegs', JSON.stringify(newVal)); },
+        deep: true
+      }
+    },
+    computed: {
+      canCalculate() {
+        return this.dog.weight > 0 && this.dog.age > 0 && 
+               this.selectedMeats.length > 0 && this.selectedVegs.length > 0;
+      },
+      dailyCalories() {
+        if (!this.dog.weight) return 0;
+        let rer = 70 * Math.pow(this.dog.weight, 0.75);
+        let neuterFactor = this.dog.isNeutered ? 0.9 : 1.0; 
+        let finalFactor = this.dog.activity * neuterFactor;
+        
+        if (this.dog.age < 1) finalFactor = 2.5; 
+        else if (this.dog.age > 7) finalFactor *= 0.9;
+
+        return Math.round(rer * finalFactor);
+      },
+      averageKcalPerG() {
+        let meatKcals = this.meats.filter(m => this.selectedMeats.includes(m.id)).map(m => m.kcal);
+        let vegKcals = this.vegetables.filter(v => this.selectedVegs.includes(v.id)).map(v => v.kcal);
+        if (meatKcals.length === 0 || vegKcals.length === 0) return 1.2; 
+        let avgMeatKcal = meatKcals.reduce((a,b)=>a+b,0) / meatKcals.length;
+        let avgVegKcal = vegKcals.reduce((a,b)=>a+b,0) / vegKcals.length;
+        let mixKcalPer100g = (avgMeatKcal * 0.8) + (avgVegKcal * 0.2);
+        return mixKcalPer100g / 100; 
+      },
+      totalFoodWeight() {
+        if (this.dailyCalories === 0) return 0;
+        return Math.round(this.dailyCalories / this.averageKcalPerG);
+      },
+      totalMeatWeight() { return Math.round(this.totalFoodWeight * 0.8); },
+      totalVegWeight() { return Math.round(this.totalFoodWeight * 0.2); },
+      meatRecipe() {
+        let count = this.selectedMeats.length;
+        if (count === 0) return [];
+        let perAmount = Math.round(this.totalMeatWeight / count);
+        return this.meats.filter(m => this.selectedMeats.includes(m.id))
+                         .map(m => ({ ...m, amount: perAmount }));
+      },
+      vegRecipe() {
+        let count = this.selectedVegs.length;
+        if (count === 0) return [];
+        let perAmount = Math.round(this.totalVegWeight / count);
+        return this.vegetables.filter(v => this.selectedVegs.includes(v.id))
+                              .map(v => ({ ...v, amount: perAmount }));
+      },
+      calciumNeeds() { return (this.dog.weight * 0.15).toFixed(1); }
+    },
+    methods: {
+      toggleSelection(type, id) {
+        let list = type === 'meat' ? this.selectedMeats : this.selectedVegs;
+        if (list.includes(id)) {
+          type === 'meat' ? this.selectedMeats = list.filter(i => i !== id) 
+                          : this.selectedVegs = list.filter(i => i !== id);
+        } else {
+          if (list.length >= 5) { alert('最多选5种'); return; }
+          list.push(id);
+        }
+      },
+      // ★★★ 新增：一键复制功能 ★★★
+      copyToClipboard() {
+        let text = `📋 狗狗鲜食采购单\n`;
+        text += `----------------\n`;
+        text += `🐶 体重: ${this.dog.weight}kg | 年龄: ${this.dog.age}岁\n`;
+        text += `🔥 目标热量: ${this.dailyCalories}kcal\n\n`;
+        
+        text += `🥩 肉类采购 (总${this.totalMeatWeight}g):\n`;
+        this.meatRecipe.forEach(m => {
+          text += `${m.icon} ${m.name}: ${m.amount}g\n`;
+        });
+        
+        text += `\n🥬 蔬菜采购 (总${this.totalVegWeight}g):\n`;
+        this.vegRecipe.forEach(v => {
+          text += `${v.icon} ${v.name}: ${v.amount}g\n`;
+        });
+        
+        text += `\n⚠️ 均为生重，煮熟后喂食\n`;
+        text += `💊 记得加钙粉约 ${this.calciumNeeds}g`;
+
+        navigator.clipboard.writeText(text).then(() => {
+          alert('✅ 采购单已复制！可直接粘贴给家人或微信群');
+        }).catch(err => {
+          alert('复制失败，请手动截图');
+        });
+      }
+    }
+  }).mount('#app')
+</script>
+</body>
+</html>
